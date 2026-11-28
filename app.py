@@ -1,4 +1,4 @@
-﻿import base64
+import base64
 import os
 import shutil
 import subprocess
@@ -576,7 +576,15 @@ def api_download():
 
             if mode == "media_mp4":
                 rendered_mp4 = os.path.join(tmp_dir, f"tiktok_hd_{info.get('id') or 'media'}.mp4")
-                ok_render, media_kind = render_media_to_mp4(info, tmp_dir, rendered_mp4)
+                try:
+                    ok_render, media_kind = render_media_to_mp4(info, tmp_dir, rendered_mp4)
+                except Exception as media_exc:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                    return jsonify({
+                        "ok": False,
+                        "error": f"Fallo en render_media_to_mp4: {media_exc}",
+                        "detail": "exception"
+                    }), 502
                 if not ok_render or not os.path.exists(rendered_mp4):
                     shutil.rmtree(tmp_dir, ignore_errors=True)
                     return jsonify({
