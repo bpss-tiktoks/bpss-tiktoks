@@ -9,6 +9,26 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 RENDER_URL = "https://bpss-tiktoks.onrender.com"
 
+
+def _extract_request_url():
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        for k in ("url", "link", "video_url", "media_url", "input_url"):
+            v = data.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    for src_map in (request.form, request.values, request.args):
+        if src_map:
+            for k in ("url", "link", "video_url", "media_url", "input_url"):
+                v = src_map.get(k)
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
+    raw = request.get_data(as_text=True) or ""
+    raw = raw.strip()
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return raw.split("&")[0].strip()
+    return ""
+
 @app.after_request
 def add_cors_headers(response):
     response.headers['Access-Control-Allow-Origin'] = '*'
@@ -288,14 +308,16 @@ def get_info():
 
 @app.route('/download', methods=['POST', 'OPTIONS'])
 def download_media():
+    url = _extract_request_url()
+    if not url:
+        return jsonify({"ok": False, "error": "Falta el campo url"}), 400
+
     if request.method == 'OPTIONS':
         return ('', 204)
     data = request.get_json(silent=True) or {}
     url = (data.get('url') or '').strip()
     mode = (data.get('mode') or 'video').strip().lower()
     quality = (data.get('quality') or 'best').strip().lower()
-    if not url:
-        return jsonify({'ok': False, 'error': 'Falta el campo url'}), 400
 
     opts = build_ydl_opts(mode=mode, quality=quality)
     try:
