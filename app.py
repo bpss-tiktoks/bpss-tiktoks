@@ -1,5 +1,5 @@
 import os
-from flask import Flask, jsonify, request, render_template_string
+from flask import Flask, jsonify, request, render_template_string, send_file
 import yt_dlp
 
 app = Flask(__name__)
@@ -308,7 +308,6 @@ def get_info():
 
 @app.route('/download', methods=['POST', 'OPTIONS'])
 def download_media():
-    url = _extract_request_url()
     if request.method == 'OPTIONS':
         return ('', 204)
     data = request.get_json(silent=True) or {}
@@ -329,13 +328,36 @@ def download_media():
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
             filename = ydl.prepare_filename(info)
+
+        # Resolver ruta real del archivo (por ejemplo .mp3 en modo audio o extensi?n ajustada por yt-dlp)
+        resolved = filename
+        if mode == "audio":
+            mp3_path = os.path.splitext(resolved)[0] + ".mp3"
+            if os.path.exists(mp3_path):
+                resolved = mp3_path
+
+        if not os.path.exists(resolved):
+            stem = os.path.splitext(resolved)[0]
+            parent = Path(resolved).parent
+            candidates = sorted(
+                [str(f) for f in parent.glob(Path(stem).name + ".*")],
+                key=lambda x: os.path.getmtime(x),
+                reverse=True
+            )
+            if candidates:
+                resolved = candidates[0]
+
+        if os.path.exists(resolved):
+            return send_file(resolved, as_attachment=True)
+
         return jsonify({
             'ok': True,
             'title': info.get('title'),
-            'saved_to': filename,
+            'saved_to': resolved,
         })
     except Exception as exc:
         return jsonify({'ok': False, 'error': str(exc)}), 500
+
 
 if __name__ == "__main__":
     import os
