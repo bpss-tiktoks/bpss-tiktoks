@@ -309,15 +309,20 @@ def get_info():
 @app.route('/download', methods=['POST', 'OPTIONS'])
 def download_media():
     url = _extract_request_url()
-    if not url:
-        return jsonify({"ok": False, "error": "Falta el campo url"}), 400
-
     if request.method == 'OPTIONS':
         return ('', 204)
     data = request.get_json(silent=True) or {}
-    url = (data.get('url') or '').strip()
-    mode = (data.get('mode') or 'video').strip().lower()
-    quality = (data.get('quality') or 'best').strip().lower()
+    url = (
+        request.form.get('url')
+        or request.values.get('url')
+        or data.get('url')
+        or data.get('link')
+        or ''
+    ).strip()
+    if not url:
+        return jsonify({"ok": False, "error": "Falta el campo url"}), 400
+    mode = (request.form.get('mode') or request.values.get('mode') or data.get('mode') or 'video').strip().lower()
+    quality = (request.form.get('quality') or request.values.get('quality') or data.get('quality') or 'best').strip().lower()
 
     opts = build_ydl_opts(mode=mode, quality=quality)
     try:
@@ -332,5 +337,7 @@ def download_media():
     except Exception as exc:
         return jsonify({'ok': False, 'error': str(exc)}), 500
 
-
-
+if __name__ == "__main__":
+    import os
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
