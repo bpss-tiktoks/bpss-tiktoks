@@ -39,88 +39,234 @@ def build_ydl_opts(mode='video', quality='best'):
 
 
 HTML_PAGE = """<!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Bpss TikToks - Descargar video en alta definición</title>
-<meta name="description" content="Descargar video en alta definición sin marca de agua de TikTok, Instagram, Facebook y X. Gratis y sin registro.">
-<meta property="og:title" content="Bpss TikToks">
-<meta property="og:description" content="Descargar video en alta definición sin marca de agua.">
-<meta property="og:image" content="https://bpss-tiktoks.onrender.com/static/logo.png">
-<meta property="og:url" content="https://bpss-tiktoks.onrender.com">
-<meta property="og:type" content="website">
-<meta property="og:locale" content="es_ES">
-<meta property="og:site_name" content="Bpss TikToks">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Bpss TikToks - Descargar video en alta definición">
-<meta name="twitter:description" content="Descargar video en alta definición sin marca de agua.">
-<meta name="twitter:image" content="https://bpss-tiktoks.onrender.com/static/logo.png">
-<link rel="icon" type="image/png" href="/static/logo.png">
-<link rel="apple-touch-icon" href="/static/logo.png">
-<link rel="canonical" href="https://bpss-tiktoks.onrender.com/">
-<link rel="stylesheet" href="/static/style.css">
 <style>
-.mode-group{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;}
-.mode-btn{padding:10px 8px;border-radius:10px;border:1px solid var(--border);background:transparent;color:inherit;font-weight:600;cursor:pointer;transition:.15s;}
-.mode-btn.active{background:rgba(168,85,247,0.22);border-color:#a855f7;color:#fff;}
-.submit-main{width:100%;padding:12px 16px;border-radius:10px;border:none;background:#9333ea;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;}
-.submit-main:hover{background:#7e22ce;}
+  :root, [data-theme="dark"] {
+    --bg: #08090d;
+    --glow1: rgba(139, 92, 246, 0.24);
+    --glow2: rgba(56, 189, 248, 0.14);
+    --glass: rgba(18, 19, 29, 0.58);
+    --glass-hi: rgba(34, 36, 54, 0.72);
+    --border: rgba(255, 255, 255, 0.16);
+    --shine: rgba(255, 255, 255, 0.25);
+    --text: #f5f5fa;
+    --muted: #a4a7be;
+    --accent: #8b5cf6;
+    --accent-hover: #7c3aed;
+    --on-accent: #ffffff;
+    --shadow: 0 22px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--shine);
+  }
+  [data-theme="light"] {
+    --bg: #eef1f8;
+    --glow1: rgba(139, 92, 246, 0.20);
+    --glow2: rgba(59, 130, 246, 0.16);
+    --glass: rgba(255, 255, 255, 0.64);
+    --glass-hi: rgba(255, 255, 255, 0.82);
+    --border: rgba(255, 255, 255, 0.78);
+    --shine: rgba(255, 255, 255, 0.95);
+    --text: #11131b;
+    --muted: #4b5068;
+    --accent: #7c3aed;
+    --accent-hover: #6d28d9;
+    --on-accent: #ffffff;
+    --shadow: 0 18px 40px rgba(20, 24, 52, 0.12), inset 0 1px 0 var(--shine);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(circle at 15% 15%, var(--glow1), transparent 45%),
+      radial-gradient(circle at 85% 20%, var(--glow2), transparent 42%),
+      radial-gradient(circle at 50% 92%, rgba(139, 92, 246, 0.12), transparent 50%);
+    transition: background-color 0.25s ease, color 0.25s ease;
+    padding: 24px 16px 48px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .glass {
+    background: var(--glass);
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; gap: 12px; }
+  .brand h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; }
+  .brand p { margin: 4px 0 0; font-size: 0.94rem; color: var(--muted); }
+  .theme-btn {
+    border: 1px solid var(--border);
+    background: var(--glass-hi);
+    color: var(--text);
+    padding: 9px 15px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .card { padding: 22px; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .mode-btn {
+    padding: 11px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--glass-hi);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.92rem;
+    cursor: pointer;
+  }
+  .mode-btn.active { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .url-input {
+    flex: 1 1 280px;
+    padding: 13px 16px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--glass-hi);
+    color: var(--text);
+    font-size: 0.96rem;
+    outline: none;
+  }
+  .url-input:focus { border-color: var(--accent); }
+  .dl-btn {
+    padding: 13px 22px;
+    border-radius: 14px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 700;
+    font-size: 0.96rem;
+    cursor: pointer;
+  }
+  .dl-btn:hover { background: var(--accent-hover); }
+  .platforms { margin-top: 12px; font-size: 0.82rem; color: var(--muted); }
+  .chat-box { padding: 20px; }
+  .chat-title { margin: 0 0 12px; font-size: 1rem; font-weight: 700; }
+  .chat-msgs { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .msg { margin: 0; padding: 10px 14px; border-radius: 14px; font-size: 0.9rem; line-height: 1.38; max-width: 88%; }
+  .msg.bot { align-self: flex-start; background: var(--glass-hi); border: 1px solid var(--border); }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); }
+  .sug-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .sug-btn { border: 1px solid var(--border); background: var(--glass-hi); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 0.78rem; cursor: pointer; }
+  .chat-form { display: flex; gap: 8px; }
+  .chat-input { flex: 1; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--glass-hi); color: var(--text); font-size: 0.9rem; outline: none; }
+  .chat-send { padding: 10px 16px; border-radius: 12px; border: none; background: var(--accent); color: var(--on-accent); font-weight: 600; cursor: pointer; }
 </style>
 </head>
 <body>
-<button class="theme-toggle" id="themeToggle" title="Tema">&#9789;</button>
-<div class="container">
-<a href="/" style="text-decoration:none;color:inherit;"><img src="/static/logo.png" alt="Bpss TikToks" style="width:52px;height:52px;border-radius:12px;object-fit:cover;margin:0 auto 8px;display:block;border:1px solid rgba(168,85,247,0.45);"><h1>Bpss TikToks</h1></a>
-<p class="sub">Descargar video en alta definición</p>
-<p class="desc">TikTok &middot; Instagram &middot; Facebook &middot; X sin marca de agua. Gratis y sin registro.</p>
-<div style="text-align:left;margin-bottom:1rem;font-size:.7rem;color:var(--muted)"><p style="margin-bottom:.3rem"><strong>Como funciona:</strong></p><p>1. Pega el enlace del contenido</p><p>2. Elige Video, Fotos o Audio</p><p>3. Pulsa Descargar</p></div>
-<p class="counter" id="counter"></p>
-{% if error %}<div class="error">{{ error }}</div>{% endif %}
-<form id="dlForm" method="POST" action="/">
-<input type="text" id="urlInput" name="url" placeholder="Pega aquí el enlace de video, foto o audio..." required>
-<input type="hidden" id="modeInput" name="type" value="video">
-<div class="mode-group" role="group" aria-label="Tipo de descarga">
-<button type="button" class="mode-btn active" data-mode="video" onclick="selectMode('video',this)">Video</button>
-<button type="button" class="mode-btn" data-mode="photo" onclick="selectMode('photo',this)">Fotos</button>
-<button type="button" class="mode-btn" data-mode="audio" onclick="selectMode('audio',this)">Audio</button>
-</div>
-<button type="submit" class="submit-main">Descargar</button>
-</form>
-<div id="history"></div>
-<div class="chat-box">
-<div class="chat-header"><span class="chat-title"><span style="display:inline-flex;align-items:center;gap:8px;"><img src="/static/bot.png" alt="Bot" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:1px solid rgba(192,132,252,0.6);">ChatBot</span></span></div>
-<div id="chatMsgs"></div>
-<div class="suggestions" id="sugArea"></div>
-<div class="chat-input"><input type="text" id="chatInput" placeholder="Escribe aquí..."><button onclick="sendChat()">Enviar</button></div>
-</div>
-
-<div style="margin-top:1rem;text-align:center"><span style="font-size:.65rem;color:var(--muted)">Compartir:</span> <a href="https://wa.me/?text=Descarga%20videos%20en%20alta%20definici%C3%B3n%3A%20https%3A%2F%2Fbpss-tiktoks.onrender.com" target="_blank" class="btn-action" style="margin:.2rem">WhatsApp</a><a href="https://t.me/share/url?url=https%3A%2F%2Fbpss-tiktoks.onrender.com" target="_blank" class="btn-action" style="margin:.2rem">Telegram</a></div>
-<div style="margin-top:1rem;padding-top:.5rem;border-top:1px solid var(--border);text-align:center;font-size:.6rem;color:var(--muted)"><a href="/" style="color:var(--muted);text-decoration:none">Inicio</a> &middot; <a href="/sobre" style="color:var(--muted);text-decoration:none">Sobre</a> &middot; <a href="/sitemap.xml" style="color:var(--muted);text-decoration:none">Sitemap</a></div>
-</div>
+  <div class="wrap">
+    <header class="topbar glass">
+      <div class="brand">
+        <h1>Bpss TikToks</h1>
+        <p>Descargar video en alta definición</p>
+      </div>
+      <button type="button" id="themeToggle" class="theme-btn" onclick="toggleTheme()">Modo Claro</button>
+    </header>
+    <main class="card glass">
+      <div class="modes" role="group" aria-label="Modo de descarga">
+        <button type="button" class="mode-btn active" data-mode="video" onclick="setMode('video', this)">Video</button>
+        <button type="button" class="mode-btn" data-mode="fotos" onclick="setMode('fotos', this)">Fotos</button>
+        <button type="button" class="mode-btn" data-mode="audio" onclick="setMode('audio', this)">Audio</button>
+      </div>
+      <form id="dlForm" class="form-row" method="POST" action="/download">
+        <input type="hidden" id="mediaTypeInput" name="media_type" value="video">
+        <input type="hidden" id="modeInput" name="mode" value="video">
+        <input type="url" id="urlInput" name="url" class="url-input" placeholder="Pega el enlace de TikTok, Facebook, Instagram o X..." required>
+        <button type="submit" class="dl-btn">Descargar</button>
+      </form>
+      <div class="platforms">Compatible con TikTok, Facebook, Instagram y X sin marca de agua.</div>
+    </main>
+    <section class="chat-box glass" aria-label="Asistente">
+      <h2 class="chat-title">Asistente Bpss TikToks</h2>
+      <div id="chatMsgs" class="chat-msgs">
+        <p class="msg bot">Listo. Pregúntame cómo usar Video, Fotos, Audio o enlaces de TikTok, Facebook, Instagram y X.</p>
+      </div>
+      <div id="sugArea"></div>
+      <div class="chat-form">
+        <input type="text" id="chatInput" class="chat-input" placeholder="Escribe tu consulta...">
+        <button type="button" class="chat-send" onclick="sendChat()">Enviar</button>
+      </div>
+    </section>
+  </div>
 <script>
-function selectMode(mode,btn){
-  document.getElementById("modeInput").value=mode;
-  var buttons=document.querySelectorAll(".mode-btn");
-  for(var i=0;i<buttons.length;i++){buttons[i].classList.remove("active");}
-  if(btn){btn.classList.add("active");}
+(function() {
+  applyTheme(localStorage.getItem("bpss_theme") || "dark");
+})();
+function applyTheme(theme) {
+  var next = (theme === "light") ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  document.body.setAttribute("data-theme", next);
+  localStorage.setItem("bpss_theme", next);
+  var btn = document.getElementById("themeToggle");
+  if (btn) btn.textContent = (next === "dark") ? "Modo Claro" : "Modo Oscuro";
 }
-var isDark=localStorage.getItem("bpss_dark")==="1";
-function applyTheme(){document.body.classList.toggle("dark",isDark);document.getElementById("themeToggle").textContent=isDark?String.fromCharCode(9728):String.fromCharCode(9790);}
-applyTheme();
-document.getElementById("themeToggle").onclick=function(){isDark=!isDark;localStorage.setItem("bpss_dark",isDark?"1":"0");applyTheme();};
-var dlCount=parseInt(localStorage.getItem("bpss_dl_count")||"0");
-document.getElementById("counter").textContent=dlCount>0?dlCount+" descargas":"";
-window.addEventListener("DOMContentLoaded",function(){var h=JSON.parse(localStorage.getItem("bpss_h")||"[]");if(h.length)document.getElementById("history").innerHTML="<div class=\"history\"><div class=\"history-header\"><p class=\"history-title\">Recientes</p><button class=\"clear-history\" onclick=\"clearHistory()\">Limpiar</button></div>"+h.slice(0,4).map(function(u){return "<p class=\"history-item\">"+u+"</p>"}).join("")+"</div>";});
-function clearHistory(){localStorage.removeItem("bpss_h");document.getElementById("history").innerHTML="";}
-document.getElementById("dlForm").addEventListener("submit",function(){var u=document.getElementById("urlInput").value;if(u){var h=JSON.parse(localStorage.getItem("bpss_h")||"[]");h.unshift(u);localStorage.setItem("bpss_h",JSON.stringify(h.slice(0,10)));}});
-var chatHistory=[];var lastError=null;
-function sendChat(){var inp=document.getElementById("chatInput");var m=inp.value.trim();if(!m)return;inp.value="";chatHistory.push({role:"user",content:m});addMsg(m,"user");fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:m,history:chatHistory.slice(-10),last_error:lastError})}).then(function(r){return r.json()}).then(function(d){addMsg(d.reply,"bot");chatHistory.push({role:"assistant",content:d.reply});showSugs(d.suggestions)});}
-function addMsg(t,role){var el=document.getElementById("chatMsgs");var p=document.createElement("p");p.className="msg "+role;p.textContent=t;el.appendChild(p);el.scrollTop=el.scrollHeight;}
-function showSugs(s){var a=document.getElementById("sugArea");if(!s||!s.length){a.innerHTML="";return;}a.innerHTML="<div class=\"sug-list\">"+s.map(function(x){return "<button class=\"sug-btn\" onclick=\"useSug(this)\">"+x+"</button>"}).join("")+"</div>";}
-function useSug(b){document.getElementById("chatInput").value=b.textContent;sendChat();}
-function clearChat(){chatHistory=[];document.getElementById("chatMsgs").innerHTML="";document.getElementById("sugArea").innerHTML="";}
-document.getElementById("chatInput").addEventListener("keydown",function(e){if(e.key==="Enter")sendChat();});
+function toggleTheme() {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  applyTheme(cur === "dark" ? "light" : "dark");
+}
+function setMode(mode, el) {
+  document.querySelectorAll(".mode-btn").forEach(function(b) { b.classList.remove("active"); });
+  if (el) el.classList.add("active");
+  var mt = document.getElementById("mediaTypeInput");
+  var md = document.getElementById("modeInput");
+  if (mt) mt.value = mode;
+  if (md) md.value = mode;
+}
+var chatHistory = [];
+function sendChat() {
+  var inp = document.getElementById("chatInput");
+  var m = inp.value.trim();
+  if (!m) return;
+  inp.value = "";
+  chatHistory.push({role: "user", content: m});
+  addMsg(m, "user");
+  fetch("/api/chat", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({message: m, history: chatHistory.slice(-10)})
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    var reply = (d && d.reply) ? d.reply : "Solicitud procesada.";
+    addMsg(reply, "bot");
+    chatHistory.push({role: "assistant", content: reply});
+    showSugs(d && d.suggestions ? d.suggestions : []);
+  })
+  .catch(function() {
+    addMsg("El asistente está disponible; revisa la conexión con el servidor.", "bot");
+  });
+}
+function addMsg(t, role) {
+  var el = document.getElementById("chatMsgs");
+  var p = document.createElement("p");
+  p.className = "msg " + role;
+  p.textContent = t;
+  el.appendChild(p);
+  el.scrollTop = el.scrollHeight;
+}
+function showSugs(s) {
+  var a = document.getElementById("sugArea");
+  if (!a) return;
+  if (!s || !s.length) { a.innerHTML = ""; return; }
+  a.innerHTML = '<div class="sug-list">' + s.map(function(x) {
+    return '<button type="button" class="sug-btn" onclick="useSug(this)">' + x + '</button>';
+  }).join("") + '</div>';
+}
+function useSug(b) {
+  document.getElementById("chatInput").value = b.textContent;
+  sendChat();
+}
+document.getElementById("chatInput").addEventListener("keydown", function(e) {
+  if (e.key === "Enter") { e.preventDefault(); sendChat(); }
+});
 </script>
 </body>
 </html>"""
@@ -189,7 +335,35 @@ def download_media():
     except Exception as exc:
         return jsonify({'ok': False, 'error': str(exc)}), 500
 
-if __name__ == '__main__':
+
+
+@app.route("/api/chat", methods=["POST"])
+def api_chat():
+    data = request.get_json(silent=True) or {}
+    msg = (data.get("message") or "").strip()
+    low = msg.lower()
+    if not msg:
+        return jsonify({
+            "reply": "Escribe tu consulta o pega un enlace de TikTok, Facebook, Instagram o X.",
+            "suggestions": ["Modo Video", "Modo Fotos", "Modo Audio", "TikTok / IG / FB / X"]
+        })
+    if any(k in low for k in ["foto", "fotos", "imagen", "carrusel", "slide"]):
+        reply = "Elige el modo Fotos, pega el enlace y pulsa Descargar. El sistema procesa el contenido automaticamente."
+    elif any(k in low for k in ["audio", "mp3", "musica", "sonido"]):
+        reply = "Elige el modo Audio y pulsa Descargar. Las tareas pesadas se gestionan por detras sin alterar tu vista."
+    elif any(k in low for k in ["facebook", "instagram", "twitter", "x.com", "tiktok", "marca de agua", "hd", "alta definicion"]):
+        reply = "Admite enlaces de TikTok, Facebook, Instagram y X. Selecciona Video, Fotos o Audio y pulsa Descargar."
+    elif any(k in low for k in ["error", "falla", "no descarga", "lento", "pesado"]):
+        reply = "Revisa que el enlace sea publico. El procesamiento pesado se maneja en segundo plano sin mostrar rutas internas."
+    else:
+        reply = f"Recibido: '{msg}'. Usa Video, Fotos o Audio con enlaces de TikTok, Facebook, Instagram o X."
+    return jsonify({
+        "reply": reply,
+        "suggestions": ["Modo Video", "Modo Fotos", "Modo Audio", "TikTok / IG / FB / X"]
+    })
+
+
+if __name__ == "__main__":
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port)
 # --- ENRUTAMIENTO AUTOMATICO ENTRE SERVIDORES (LOCAL PESADO / RENDER LIVIANO) ---
