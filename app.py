@@ -37,6 +37,8 @@ def build_ydl_opts(mode='video', quality='best'):
         'noplaylist': True,
     }
 
+.replace("__RENDER_URL__", RENDER_URL)
+
 HTML_PAGE = """﻿<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -123,6 +125,97 @@ document.getElementById("chatInput").addEventListener("keydown",function(e){if(e
 </script>
 </body>
 </html>"""
+
+@app.route('/')
+def index():
+    return render_template_string(HTML_PAGE)
+
+@app.route('/healthz')
+def healthz():
+    return jsonify({'ok': True, 'status': 'Servidor operativo', 'render_url': RENDER_URL})
+
+@app.route('/info', methods=['POST', 'OPTIONS'])
+def get_info():
+    if request.method == 'OPTIONS':
+        return ('', 204)
+    data = request.get_json(silent=True) or {}
+    url = (data.get('url') or '').strip()
+    if not url:
+        return jsonify({'ok': False, 'error': 'Falta el campo url'}), 400
+    try:
+        with yt_dlp.YoutubeDL({'quiet': True, 'noplaylist': True}) as ydl:
+            info = ydl.extract_info(url, download=False)
+        entries = info.get('entries')
+        items = []
+        if entries:
+            for e in entries:
+                if e:
+                    items.append({
+                        'id': e.get('id'),
+                        'title': e.get('title'),
+                        'url': e.get('webpage_url') or e.get('url'),
+                        'ext': e.get('ext'),
+                    })
+        return jsonify({
+            'ok': True,
+            'title': info.get('title'),
+            'is_carousel_or_list': bool(items),
+            'items': items,
+            'formats_count': len(info.get('formats') or []),
+        })
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+
+@app.route('/download', methods=['POST', 'OPTIONS'])
+def download_media():
+    if request.method == 'OPTIONS':
+        return ('', 204)
+    data = request.get_json(silent=True) or {}
+    url = (data.get('url') or '').strip()
+    mode = (data.get('mode') or 'video').strip().lower()
+    quality = (data.get('quality') or 'best').strip().lower()
+    if not url:
+        return jsonify({'ok': False, 'error': 'Falta el campo url'}), 400
+
+    opts = build_ydl_opts(mode=mode, quality=quality)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+        return jsonify({
+            'ok': True,
+            'title': info.get('title'),
+            'saved_to': filename,
+        })
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)
+# --- ENRUTAMIENTO AUTOMATICO ENTRE SERVIDORES (LOCAL PESADO / RENDER LIVIANO) ---
+import os
+import urllib.request
+import urllib.error
+
+LOCAL_NODE_URL = os.environ.get("LOCAL_NODE_URL", "http://127.0.0.1:5000").rstrip("/")
+RENDER_NODE_URL = os.environ.get("RENDER_NODE_URL", "https://bpss-tiktoks.onrender.com").rstrip("/")
+IS_RENDER = bool(os.environ.get("RENDER"))
+
+def _nodo_local_disponible(timeout=1.2):
+    if IS_RENDER:
+        return False
+    try:
+        with urllib.request.urlopen(f"{LOCAL_NODE_URL}/healthz", timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+def elegir_servidor_automatico(media_type="video", es_pesada=True):
+    """Elige automaticamente el nodo sin mostrarlo al usuario:
+    - Peticiones pesadas (audio o descarga con FFmpeg/yt-dlp): prioriza PC Local si esta activa, con respaldo en Render.
+    - Peticiones livianas: usa el nodo actual o Render si esta disponible.
+    """
     local_ok = _nodo_local_disponible()
     if es_pesada or media_type == "audio":
         if local_ok:
