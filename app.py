@@ -37,9 +37,8 @@ def build_ydl_opts(mode='video', quality='best'):
         'noplaylist': True,
     }
 
-.replace("__RENDER_URL__", RENDER_URL)
 
-HTML_PAGE = """﻿<!DOCTYPE html>
+HTML_PAGE = """<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
