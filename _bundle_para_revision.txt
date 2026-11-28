@@ -1,0 +1,863 @@
+=== FILE: app.py ===
+import os
+from flask import Flask, jsonify, request, render_template_string, send_file
+import yt_dlp
+
+app = Flask(__name__)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DOWNLOAD_DIR = os.path.join(BASE_DIR, 'downloads')
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+RENDER_URL = "https://bpss-tiktoks.onrender.com"
+
+
+def _extract_request_url():
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        for k in ("url", "link", "video_url", "media_url", "input_url"):
+            v = data.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    for src_map in (request.form, request.values, request.args):
+        if src_map:
+            for k in ("url", "link", "video_url", "media_url", "input_url"):
+                v = src_map.get(k)
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
+    raw = request.get_data(as_text=True) or ""
+    raw = raw.strip()
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return raw.split("&")[0].strip()
+    return ""
+
+@app.after_request
+def add_cors_headers(response):
+    response.headers['Access-Control-Allow-Origin'] = '*'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    return response
+
+def build_ydl_opts(mode='video', quality='best'):
+    outtmpl = os.path.join(DOWNLOAD_DIR, '%(title)s [%(id)s].%(ext)s')
+    if mode == 'audio':
+        return {
+            'outtmpl': outtmpl,
+            'format': 'bestaudio/best',
+            'noplaylist': True,
+        }
+    if quality == '1080p':
+        fmt = 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best'
+    elif quality == '720p':
+        fmt = 'bestvideo[height<=720]+bestaudio/best[height<=720]/best'
+    else:
+        fmt = 'bestvideo+bestaudio/best'
+    return {
+        'outtmpl': outtmpl,
+        'format': fmt,
+        'merge_output_format': 'mp4',
+        'noplaylist': True,
+    }
+
+
+HTML_PAGE = """<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bpss TikToks</title>
+<style>
+:root[data-theme="dark"] {
+  --bg: radial-gradient(circle at 18% 15%, #2b1452 0%, #0d0d14 55%, #07070b 100%);
+  --card: rgba(24, 22, 36, 0.72);
+  --border: rgba(168, 120, 255, 0.24);
+  --text: #f4f2fa;
+  --muted: #b6aecf;
+  --accent: #8b5cf6;
+  --accent-2: #6d28d9;
+  --input-bg: rgba(12, 11, 20, 0.78);
+  --btn-idle: rgba(255, 255, 255, 0.06);
+}
+:root[data-theme="light"] {
+  --bg: radial-gradient(circle at 18% 15%, #e9ddff 0%, #f5f4fa 58%, #eceaf5 100%);
+  --card: rgba(255, 255, 255, 0.78);
+  --border: rgba(109, 40, 217, 0.18);
+  --text: #161324;
+  --muted: #585073;
+  --accent: #7c3aed;
+  --accent-2: #5b21b6;
+  --input-bg: rgba(255, 255, 255, 0.92);
+  --btn-idle: rgba(109, 40, 217, 0.07);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.theme-corner {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.panel {
+  width: 100%;
+  max-width: 560px;
+  padding: 28px;
+  border-radius: 24px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.32);
+}
+h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+.sub { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.mode-btn {
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--btn-idle);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.mode-btn.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  border-color: transparent;
+}
+.row { display: flex; gap: 10px; }
+input[type="text"] {
+  flex: 1;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+.go-btn {
+  padding: 13px 20px;
+  border-radius: 14px;
+  border: 0;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.platforms { margin-top: 14px; font-size: 12px; color: var(--muted); }
+.status-box {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  font-size: 13px;
+  display: none;
+  word-break: break-word;
+}
+</style>
+</head>
+<body>
+<button type="button" class="theme-corner" id="themeBtn" onclick="toggleTheme()" aria-label="Cambiar tema">
+  <span id="themeIcon"></span>
+  <span id="themeLabel">Claro</span>
+</button>
+
+<main class="panel">
+  <h1>Bpss TikToks</h1>
+  <p class="sub">Descarga limpia sin marca de agua en Video, Fotos o Audio.</p>
+
+  <div class="modes" role="group" aria-label="Modo de descarga">
+    <button type="button" class="mode-btn active" data-mode="video" onclick="setMode('video', this)">Video</button>
+    <button type="button" class="mode-btn" data-mode="fotos" onclick="setMode('fotos', this)">Fotos</button>
+    <button type="button" class="mode-btn" data-mode="audio" onclick="setMode('audio', this)">Audio</button>
+  </div>
+
+  <form id="dlForm" action="/download" method="post">
+    <input type="hidden" name="mode" id="modeInput" value="video">
+    <input type="hidden" name="media_type" id="mediaTypeInput" value="video">
+    <div class="row">
+      <input type="text" name="url" id="urlInput" placeholder="Pega enlace de TikTok, Facebook, Instagram o X..." required>
+      <button type="submit" class="go-btn">Descargar</button>
+    </div>
+  </form>
+
+  <div class="platforms">Plataformas compatibles: TikTok · Facebook · Instagram · X</div>
+  <div class="status-box" id="statusBox"></div>
+</main>
+
+<script>
+function applyTheme(theme) {
+  var t = (theme === "light") ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("bpss_theme", t); } catch (e) {}
+  var icon = document.getElementById("themeIcon");
+  var label = document.getElementById("themeLabel");
+  if (t === "dark") {
+    if (icon) icon.textContent = "";
+    if (label) label.textContent = "Claro";
+  } else {
+    if (icon) icon.textContent = "";
+    if (label) label.textContent = "Oscuro";
+  }
+}
+function toggleTheme() {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  applyTheme(cur === "dark" ? "light" : "dark");
+}
+function setMode(mode, el) {
+  document.querySelectorAll(".mode-btn").forEach(function(b) { b.classList.remove("active"); });
+  if (el) el.classList.add("active");
+  var m1 = document.getElementById("modeInput");
+  var m2 = document.getElementById("mediaTypeInput");
+  if (m1) m1.value = mode;
+  if (m2) m2.value = mode;
+}
+(function() {
+  var saved = "dark";
+  try { saved = localStorage.getItem("bpss_theme") || "dark"; } catch (e) {}
+  applyTheme(saved);
+})();
+
+document.getElementById("dlForm").addEventListener("submit", function(e) {
+  var u = document.getElementById("urlInput").value.trim();
+  var box = document.getElementById("statusBox");
+  if (!u) {
+    e.preventDefault();
+    box.style.display = "block";
+    box.textContent = "Ingresa un enlace valido antes de descargar.";
+    return;
+  }
+  box.style.display = "block";
+  box.textContent = "Procesando enlace en modo " + (document.getElementById("modeInput").value || "video") + "...";
+});
+</script>
+</body>
+</html>"""
+
+@app.route('/')
+def index():
+    return render_template_string(HTML_PAGE)
+
+@app.route('/healthz')
+def healthz():
+    return jsonify({'ok': True, 'status': 'Servidor operativo', 'render_url': RENDER_URL})
+
+@app.route('/info', methods=['POST', 'OPTIONS'])
+def get_info():
+    if request.method == 'OPTIONS':
+        return ('', 204)
+    data = request.get_json(silent=True) or {}
+
+    url_val = (request.values.get("url") or data.get("url") or "").strip()
+    url = (data.get('url') or '').strip()
+    if not url:
+        return jsonify({'ok': False, 'error': 'Falta el campo url'}), 400
+    try:
+        with yt_dlp.YoutubeDL({'quiet': True, 'noplaylist': True}) as ydl:
+            info = ydl.extract_info(url, download=False)
+        entries = info.get('entries')
+        items = []
+        if entries:
+            for e in entries:
+                if e:
+                    items.append({
+                        'id': e.get('id'),
+                        'title': e.get('title'),
+                        'url': e.get('webpage_url') or e.get('url'),
+                        'ext': e.get('ext'),
+                    })
+        return jsonify({
+            'ok': True,
+            'title': info.get('title'),
+            'is_carousel_or_list': bool(items),
+            'items': items,
+            'formats_count': len(info.get('formats') or []),
+        })
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+
+@app.route('/download', methods=['POST', 'OPTIONS'])
+def download_media():
+    if request.method == 'OPTIONS':
+        return ('', 204)
+    data = request.get_json(silent=True) or {}
+    url = (
+        request.form.get('url')
+        or request.values.get('url')
+        or data.get('url')
+        or data.get('link')
+        or ''
+    ).strip()
+    if not url:
+        return jsonify({"ok": False, "error": "Falta el campo url"}), 400
+    mode = (request.form.get('mode') or request.values.get('mode') or data.get('mode') or 'video').strip().lower()
+    quality = (request.form.get('quality') or request.values.get('quality') or data.get('quality') or 'best').strip().lower()
+
+    opts = build_ydl_opts(mode=mode, quality=quality)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            filename = ydl.prepare_filename(info)
+
+        # Resolver ruta real del archivo (por ejemplo .mp3 en modo audio o extensi?n ajustada por yt-dlp)
+        resolved = filename
+        if mode == "audio":
+            mp3_path = os.path.splitext(resolved)[0] + ".mp3"
+            if os.path.exists(mp3_path):
+                resolved = mp3_path
+
+        if not os.path.exists(resolved):
+            stem = os.path.splitext(resolved)[0]
+            parent = Path(resolved).parent
+            candidates = sorted(
+                [str(f) for f in parent.glob(Path(stem).name + ".*")],
+                key=lambda x: os.path.getmtime(x),
+                reverse=True
+            )
+            if candidates:
+                resolved = candidates[0]
+
+        if os.path.exists(resolved):
+            return send_file(resolved, as_attachment=True)
+
+        return jsonify({
+            'ok': True,
+            'title': info.get('title'),
+            'saved_to': resolved,
+        })
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+
+
+if __name__ == "__main__":
+    import os
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
+
+
+=== FILE: requirements.txt ===
+flask
+yt-dlp==2026.11.23
+gunicorn
+requests
+gallery-dl
+
+
+=== FILE: render.yaml ===
+﻿services:
+  - type: web
+    name: bpss-tiktoks
+    runtime: python
+    buildCommand: apt-get update && apt-get install -y ffmpeg && pip install -r requirements.txt
+    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 180
+
+
+=== FILE: templates\404.html ===
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>404 - Bpss TikToks</title>
+<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="container">
+<a href="/" style="text-decoration:none;color:inherit;"><h1>Bpss TikToks</h1></a>
+<div style="margin-top:2rem">
+<p style="font-size:4rem;font-weight:700;color:var(--accent)">404</p>
+<p class="sub" style="margin-top:.5rem">Pagina no encontrada</p>
+<p style="font-size:.8rem;color:var(--muted);margin-top:1rem">La URL que intentas abrir no existe.</p>
+<a href="/" style="display:inline-block;margin-top:1.5rem;padding:.75rem 2rem;background:var(--accent);color:#fff;text-decoration:none;border-radius:8px;font-size:.9rem;font-weight:600">Volver al inicio</a>
+</div>
+</div>
+</body>
+</html>
+
+
+=== FILE: templates\about.html ===
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sobre Bpss TikToks</title>
+<meta name="description" content="Descarga videos y audios de TikTok, Instagram, Facebook y X en maxima resolucion sin marca de agua. Gratis y sin registro.">
+<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="container">
+<a href="/" style="text-decoration:none;color:inherit;"><h1>Bpss TikToks</h1></a>
+<p class="sub">Sobre la web</p>
+<div style="text-align:left;margin-top:1.5rem;line-height:1.6;font-size:.85rem">
+<p style="margin-bottom:1rem"><strong>Que es?</strong><br>Bpss TikToks es una web gratuita para descargar videos y audios de las redes sociales en maxima resolucion, sin marca de agua y sin registro.</p>
+<p style="margin-bottom:1rem"><strong>Como funciona?</strong><br>Pegas la URL del video, eliges video o audio, y descargas. Sin mas.</p>
+<p style="margin-bottom:1rem"><strong>Plataformas:</strong><br>TikTok, Instagram, Facebook, X (Twitter)</p>
+<p style="margin-bottom:1rem"><strong>Calidad:</strong><br>Video hasta 4K. Audio MP3 192kbps.</p>
+<p style="margin-bottom:1rem"><strong>Limitaciones:</strong><br>Solo videos publicos. No funciona con contenido privado o DRM.</p>
+</div>
+<a href="/" class="link-back" style="display:block;text-align:center;margin-top:2rem">Volver al inicio</a>
+</div>
+</body>
+</html>
+
+
+=== FILE: templates\index.html ===
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bpss TikToks</title>
+<style>
+:root[data-theme="dark"] {
+  --bg: radial-gradient(circle at 18% 15%, #2b1452 0%, #0d0d14 55%, #07070b 100%);
+  --card: rgba(24, 22, 36, 0.72);
+  --border: rgba(168, 120, 255, 0.24);
+  --text: #f4f2fa;
+  --muted: #b6aecf;
+  --accent: #8b5cf6;
+  --accent-2: #6d28d9;
+  --input-bg: rgba(12, 11, 20, 0.78);
+  --btn-idle: rgba(255, 255, 255, 0.06);
+}
+:root[data-theme="light"] {
+  --bg: radial-gradient(circle at 18% 15%, #e9ddff 0%, #f5f4fa 58%, #eceaf5 100%);
+  --card: rgba(255, 255, 255, 0.78);
+  --border: rgba(109, 40, 217, 0.18);
+  --text: #161324;
+  --muted: #585073;
+  --accent: #7c3aed;
+  --accent-2: #5b21b6;
+  --input-bg: rgba(255, 255, 255, 0.92);
+  --btn-idle: rgba(109, 40, 217, 0.07);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.theme-corner {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.panel {
+  width: 100%;
+  max-width: 560px;
+  padding: 28px;
+  border-radius: 24px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.32);
+}
+h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+.sub { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.mode-btn {
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--btn-idle);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.mode-btn.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  border-color: transparent;
+}
+.row { display: flex; gap: 10px; }
+input[type="text"] {
+  flex: 1;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+.go-btn {
+  padding: 13px 20px;
+  border-radius: 14px;
+  border: 0;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.platforms { margin-top: 14px; font-size: 12px; color: var(--muted); }
+.status-box {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  font-size: 13px;
+  display: none;
+  word-break: break-word;
+}
+</style>
+</head>
+<body>
+<button type="button" class="theme-corner" id="themeBtn" onclick="toggleTheme()" aria-label="Cambiar tema">
+  <span id="themeIcon"></span>
+  <span id="themeLabel">Claro</span>
+</button>
+
+<main class="panel">
+  <h1>Bpss TikToks</h1>
+  <p class="sub">Descarga limpia sin marca de agua en Video, Fotos o Audio.</p>
+
+  <div class="modes" role="group" aria-label="Modo de descarga">
+    <button type="button" class="mode-btn active" data-mode="video" onclick="setMode('video', this)">Video</button>
+    <button type="button" class="mode-btn" data-mode="fotos" onclick="setMode('fotos', this)">Fotos</button>
+    <button type="button" class="mode-btn" data-mode="audio" onclick="setMode('audio', this)">Audio</button>
+  </div>
+
+  <form id="dlForm" action="/download" method="post">
+    <input type="hidden" name="mode" id="modeInput" value="video">
+    <input type="hidden" name="media_type" id="mediaTypeInput" value="video">
+    <div class="row">
+      <input type="text" name="url" id="urlInput" placeholder="Pega enlace de TikTok, Facebook, Instagram o X..." required>
+      <button type="submit" class="go-btn">Descargar</button>
+    </div>
+  </form>
+
+  <div class="platforms">Plataformas compatibles: TikTok · Facebook · Instagram · X</div>
+  <div class="status-box" id="statusBox"></div>
+</main>
+
+<script>
+function applyTheme(theme) {
+  var t = (theme === "light") ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("bpss_theme", t); } catch (e) {}
+  var icon = document.getElementById("themeIcon");
+  var label = document.getElementById("themeLabel");
+  if (t === "dark") {
+    if (icon) icon.textContent = "";
+    if (label) label.textContent = "Claro";
+  } else {
+    if (icon) icon.textContent = "";
+    if (label) label.textContent = "Oscuro";
+  }
+}
+function toggleTheme() {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  applyTheme(cur === "dark" ? "light" : "dark");
+}
+function setMode(mode, el) {
+  document.querySelectorAll(".mode-btn").forEach(function(b) { b.classList.remove("active"); });
+  if (el) el.classList.add("active");
+  var m1 = document.getElementById("modeInput");
+  var m2 = document.getElementById("mediaTypeInput");
+  if (m1) m1.value = mode;
+  if (m2) m2.value = mode;
+}
+(function() {
+  var saved = "dark";
+  try { saved = localStorage.getItem("bpss_theme") || "dark"; } catch (e) {}
+  applyTheme(saved);
+})();
+
+document.getElementById("dlForm").addEventListener("submit", function(e) {
+  var u = document.getElementById("urlInput").value.trim();
+  var box = document.getElementById("statusBox");
+  if (!u) {
+    e.preventDefault();
+    box.style.display = "block";
+    box.textContent = "Ingresa un enlace valido antes de descargar.";
+    return;
+  }
+  box.style.display = "block";
+  box.textContent = "Procesando enlace en modo " + (document.getElementById("modeInput").value || "video") + "...";
+});
+</script>
+</body>
+</html>
+
+=== FILE: templates\status.html ===
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bpss..tiktok</title>
+<link rel="icon" type="image/png" href="/static/logo.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<button class="theme-toggle" id="themeToggle" title="Tema">&#9789;</button>
+<div class="container">
+<h1>Bpss TikToks</h1>
+<p class="warn">Videos privados no se pueden descargar. Solo enlaces publicos en HD.</p>
+<div id="msg">
+<div class="spinner"></div>
+<p class="loading-text" id="loadText">bpss..tiktok</p>
+</div>
+<script>
+var id = '{{ task_id }}';
+var tries = 0;
+var maxTries = 75;
+var msgs = ['bpss..tiktok', 'Procesando en HD...', 'Preparando MP4 y caratula...', 'Casi listo...'];
+var mi = 0;
+
+function check() {
+  tries++;
+  if (tries > maxTries) {
+    document.getElementById('msg').innerHTML = '<p class="error-text">La descarga tardo demasiado.</p><a href="/" class="link-back">Volver</a>';
+    return;
+  }
+  if (tries % 6 === 0 && tries < maxTries) {
+    mi = (mi + 1) % msgs.length;
+    var lt = document.getElementById('loadText');
+    if (lt) lt.textContent = msgs[mi];
+  }
+  fetch('/api/status/' + id)
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (d.status === 'done') {
+        var dlUrl = d.download_url || ('/files/' + d.file);
+        var fullUrl = location.origin + dlUrl;
+        var shareText = 'Descarga aqui: ' + fullUrl;
+        var dlCount = parseInt(localStorage.getItem('bpss_dl_count') || '0', 10) + 1;
+        localStorage.setItem('bpss_dl_count', dlCount);
+        var coverHtml = '';
+        var coverSrc = d.cover || d.thumbnail || '';
+        if (coverSrc) {
+          coverHtml = '<div style="margin:12px auto;max-width:260px;"><img src="' + coverSrc + '" alt="Caratula" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px;border:1px solid rgba(168,85,247,0.45);display:block;"></div>';
+        }
+        var info = '';
+        if (d.title) info += '<p class="file-title">' + d.title + '</p>';
+        document.getElementById('msg').innerHTML =
+          '<p class="success-text">Listo</p>' + coverHtml + info +
+          '<a href="' + dlUrl + '" class="btn-download">Descargar MP4 HD</a>' +
+          '<div class="actions">' +
+          '<button class="btn-action" onclick="navigator.clipboard.writeText(\'' + fullUrl + '\');this.textContent=\'Copiado\'">Copiar</button>' +
+          '<a class="btn-action" href="https://wa.me/?text=' + encodeURIComponent(shareText) + '" target="_blank">WhatsApp</a>' +
+          '<a class="btn-action" href="https://t.me/share/url?url=' + encodeURIComponent(fullUrl) + '" target="_blank">Telegram</a>' +
+          '</div>' +
+          '<form method="POST" action="/" class="next-form">' +
+          '<input type="text" name="url" placeholder="Otra URL de video, foto o animada...">' +
+          '<button type="submit" name="type" value="video">Video HD</button>' +
+          '<button type="submit" name="type" value="audio">Audio</button>' +
+          '</form>';
+      } else if (d.status === 'error') {
+        document.getElementById('msg').innerHTML = '<p class="error-text">' + (d.error || 'Error al descargar.') + '</p><a href="/" class="link-back">Volver</a>';
+      } else {
+        setTimeout(check, 2000);
+      }
+    })
+    .catch(function() {
+      setTimeout(check, 2500);
+    });
+}
+setTimeout(check, 1500);
+</script>
+</div>
+<script>
+var isDark = localStorage.getItem("bpss_dark") === "1";
+function applyTheme() {
+  document.body.classList.toggle("dark", isDark);
+  document.getElementById("themeToggle").textContent = isDark ? "\u2600\uFE0F" : "\u263E\uFE0F";
+}
+applyTheme();
+document.getElementById("themeToggle").onclick = function() {
+  isDark = !isDark;
+  localStorage.setItem("bpss_dark", isDark ? "1" : "0");
+  applyTheme();
+};
+</script>
+</body>
+</html>
+
+=== FILE: static\google110a1e6092696f4d.html ===
+google-site-verification: google110a1e6092696f4d.html
+
+
+=== FILE: static\style.css ===
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#F0F2F5;--fg:#1C1E21;--muted:#65676B;--border:#E4E6EB;--accent:#1877F2;--accent-fg:#fff;--card:#fff;--error:#E41E3F;--success:#31A24C;--shadow:0 1px 2px rgba(0,0,0,.1),0 2px 8px rgba(0,0,0,.08)}
+body.dark{--bg:#18191A;--fg:#E4E6EB;--muted:#B0B3B8;--border:#3A3B3C;--accent:#1877F2;--accent-fg:#fff;--card:#242526;--error:#FA7884;--success:#45BD62;--shadow:0 1px 2px rgba(0,0,0,.3),0 2px 8px rgba(0,0,0,.2)}
+body{font-family:Helvetica,Arial,-apple-system,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.5rem;background:var(--bg);transition:background .3s}
+.container{width:100%;max-width:420px;background:var(--card);border-radius:12px;padding:2rem 1.8rem;text-align:center;color:var(--fg);box-shadow:var(--shadow);border:1px solid var(--border)}
+h1{font-size:1.6rem;font-weight:700;margin-bottom:.2rem;color:var(--fg)}
+.sub{font-size:.75rem;color:var(--muted);margin-bottom:.4rem}
+.desc{font-size:.7rem;color:var(--muted);margin-bottom:1.2rem}
+.counter{font-size:.7rem;color:var(--muted);margin-bottom:.6rem}
+.warn{font-size:.7rem;color:var(--muted);margin-bottom:1rem;padding:.5rem .8rem;border:1px solid var(--border);border-radius:8px;background:var(--bg)}
+input[type=text]{width:100%;padding:.75rem 1rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);font-size:.9rem;margin-bottom:.6rem;transition:border-color .2s}
+input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(24,119,242,.15)}
+.btns{display:flex;gap:.5rem}
+.btns button{flex:1;padding:.75rem;background:var(--accent);color:var(--accent-fg);border:none;border-radius:8px;font-size:.9rem;font-weight:600;cursor:pointer;transition:background .2s}
+.btns button:hover{background:#166FE5}
+.error{margin-top:1rem;padding:.7rem 1rem;border:1px solid var(--error);border-radius:8px;color:var(--error);font-size:.8rem;word-break:break-all;background:rgba(228,30,63,.05)}
+.history{margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border);text-align:left}
+.history-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem}
+.history-title{font-size:.75rem;color:var(--muted);font-weight:600}
+.clear-history{font-size:.7rem;color:var(--muted);background:none;border:none;cursor:pointer;text-decoration:underline}
+.history-item{font-size:.7rem;color:var(--muted);word-break:break-all;margin:.25rem 0}
+.chat-box{margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border);text-align:left}
+.chat-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem}
+.chat-title{font-size:.8rem;font-weight:600;color:var(--muted)}
+.clear-chat{font-size:1.1rem;color:var(--muted);background:none;border:none;cursor:pointer;line-height:1}
+#chatMsgs{max-height:180px;overflow-y:auto;margin-bottom:.5rem}
+.msg{padding:.5rem .8rem;margin:.35rem 0;border-radius:12px;font-size:.8rem;max-width:85%;word-break:break-word;line-height:1.4}
+.msg.user{background:var(--accent);color:#fff;margin-left:auto}
+.msg.bot{background:var(--bg);color:var(--fg)}
+.msg.loading{opacity:.5;font-style:italic}
+.suggestions{margin-bottom:.5rem}
+.sug-list{display:flex;gap:.4rem;flex-wrap:wrap}
+.sug-btn{padding:.35rem .7rem;border:1px solid var(--border);border-radius:20px;font-size:.7rem;color:var(--muted);background:var(--card);cursor:pointer;transition:all .2s}
+.sug-btn:hover{border-color:var(--accent);color:var(--accent)}
+.chat-input{display:flex;gap:.4rem}
+.chat-input input{flex:1;margin:0;padding:.6rem .8rem;font-size:.8rem}
+.chat-input button{padding:.6rem 1rem;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:.8rem;cursor:pointer;font-weight:600}
+.theme-toggle{position:fixed;top:1rem;right:1rem;background:var(--card);border:1px solid var(--border);border-radius:50%;width:40px;height:40px;font-size:1.1rem;cursor:pointer;color:var(--muted);z-index:99;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.spinner{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-text{font-size:.8rem;color:var(--muted);margin-top:.8rem}
+.success-text{font-size:.9rem;color:var(--success);font-weight:600}
+.error-text{font-size:.8rem;color:var(--error);word-break:break-all;line-height:1.4}
+.file-title{font-size:.8rem;color:var(--fg);margin-top:.5rem;font-weight:500}
+.file-size{font-size:.7rem;color:var(--muted)}
+.file-platform{font-size:.7rem;color:var(--muted);margin-bottom:.4rem}
+.btn-download{display:inline-block;margin-top:1rem;padding:.8rem 2.5rem;background:var(--success);color:#fff;text-decoration:none;border-radius:8px;font-size:.9rem;font-weight:600;transition:opacity .2s}
+.btn-download:hover{opacity:.9}
+.actions{display:flex;gap:.5rem;justify-content:center;margin-top:.8rem;flex-wrap:wrap}
+.btn-action{padding:.5rem 1rem;border:1px solid var(--border);border-radius:8px;font-size:.75rem;color:var(--fg);text-decoration:none;cursor:pointer;background:var(--bg);transition:all .2s}
+.btn-action:hover{border-color:var(--accent);color:var(--accent)}
+.next-form{display:flex;gap:.4rem;margin-top:1.5rem}
+.next-form input{flex:1;margin:0;padding:.6rem .8rem;font-size:.8rem}
+.next-form button{padding:.6rem .8rem;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:.8rem;cursor:pointer;font-weight:600}
+.link-back{display:inline-block;margin-top:1rem;font-size:.8rem;color:var(--muted);text-decoration:none}
+.link-back:hover{color:var(--accent)}
+@media(max-width:480px){.container{max-width:100%;padding:1.5rem 1.2rem}h1{font-size:1.4rem}}
+/* Soporte real para tema claro y oscuro con acentos morados Liquid Glass */
+:root {
+  --bg-light: radial-gradient(circle at 20% 15%, rgba(168, 85, 247, 0.16), transparent 45%), linear-gradient(180deg, #f8f5ff 0%, #efe9fc 100%);
+  --text-light: #18122b;
+  --surface-light: rgba(255, 255, 255, 0.72);
+  --border-light: rgba(126, 34, 206, 0.22);
+
+  --bg-dark: radial-gradient(circle at 18% 15%, rgba(168, 85, 247, 0.28), transparent 42%), radial-gradient(circle at 82% 22%, rgba(109, 40, 217, 0.24), transparent 45%), linear-gradient(180deg, #09070e 0%, #050408 100%);
+  --text-dark: #f5f3ff;
+  --surface-dark: rgba(20, 15, 32, 0.56);
+  --border-dark: rgba(216, 180, 254, 0.26);
+}
+
+body {
+  background: var(--bg-light);
+  color: var(--text-light);
+  min-height: 100vh;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+
+body.dark {
+  background: var(--bg-dark);
+  color: var(--text-dark);
+}
+
+.container, .card, main, .box, .chat-box, .panel {
+  background: var(--surface-light);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--border-light);
+  border-radius: 20px;
+}
+
+body.dark .container,
+body.dark .card,
+body.dark main,
+body.dark .box,
+body.dark .chat-box,
+body.dark .panel {
+  background: var(--surface-dark);
+  border-color: var(--border-dark);
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+button, .btn, input[type="submit"], .btn-action {
+  background: linear-gradient(135deg, #7e22ce, #a855f7);
+  color: #ffffff;
+  border: 1px solid rgba(216, 180, 254, 0.35);
+  border-radius: 12px;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+button:hover, .btn:hover, input[type="submit"]:hover, .btn-action:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(147, 51, 234, 0.42);
+  filter: brightness(1.06);
+}
+
+.theme-toggle {
+  cursor: pointer;
+}
