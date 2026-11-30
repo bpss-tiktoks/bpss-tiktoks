@@ -1,0 +1,161 @@
+﻿<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bpss TikToks · V2</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Segoe UI, system-ui, sans-serif;
+      background: #121218;
+      color: #f4f2fa;
+      display: flex;
+      justify-content: center;
+      padding: 28px 14px;
+    }
+    .box {
+      width: 100%;
+      max-width: 680px;
+      background: #1d1c29;
+      border: 1px solid rgba(168, 120, 255, 0.25);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; }
+    p.sub { margin: 0 0 16px; color: #b5aecf; font-size: 0.9rem; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    input {
+      flex: 1;
+      min-width: 220px;
+      height: 42px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(168, 120, 255, 0.25);
+      background: #121218;
+      color: #fff;
+    }
+    button {
+      height: 42px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 0;
+      background: #7c3aed;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.sec { background: #2d2b40; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .item {
+      background: #121218;
+      border: 1px solid rgba(168, 120, 255, 0.2);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 0.8rem;
+    }
+    .item img, .item video {
+      width: 100%;
+      height: 150px;
+      object-fit: cover;
+      border-radius: 6px;
+      display: block;
+      margin-bottom: 6px;
+    }
+    pre {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #121218;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Bpss TikToks · V2 (Video / Foto / Carrusel)</h1>
+    <p class="sub">Espacio aislado en /v2 · Ruta principal / intacta</p>
+    <div class="row">
+      <input id="v2Url" type="url" placeholder="Pega enlace de TikTok, Instagram, Facebook o X...">
+      <button id="btnInspect" type="button">Inspeccionar</button>
+      <button id="btnMp4" class="sec" type="button">MP4</button>
+      <button id="btnAudio" class="sec" type="button">Audio</button>
+    </div>
+    <div id="v2Grid" class="grid"></div>
+    <pre id="v2Out">Listo.</pre>
+  </div>
+  <script>
+    const urlEl = document.getElementById("v2Url");
+    const gridEl = document.getElementById("v2Grid");
+    const outEl = document.getElementById("v2Out");
+
+    function renderItems(items) {
+      gridEl.innerHTML = "";
+      if (!Array.isArray(items) || items.length === 0) return;
+      items.forEach((it, idx) => {
+        const card = document.createElement("div");
+        card.className = "item";
+        if (it.kind === "photo") {
+          card.innerHTML = `<img src="${it.url}" alt="Foto ${idx + 1}"><div>Foto #${idx + 1}</div><a href="${it.url}" download="foto_${idx + 1}.jpg" style="color:#c4b5fd">Abrir / Guardar</a>`;
+        } else {
+          card.innerHTML = `<video src="${it.url}" controls muted></video><div>Video #${idx + 1}</div>`;
+        }
+        gridEl.appendChild(card);
+      });
+    }
+
+    document.getElementById("btnInspect").addEventListener("click", async () => {
+      const u = urlEl.value.trim();
+      if (!u) return;
+      outEl.textContent = "Inspeccionando...";
+      gridEl.innerHTML = "";
+      try {
+        const r = await fetch("/api/v2/inspect?url=" + encodeURIComponent(u));
+        const d = await r.json();
+        outEl.textContent = JSON.stringify(d, null, 2);
+        if (d.ok && Array.isArray(d.items)) renderItems(d.items);
+      } catch (e) {
+        outEl.textContent = JSON.stringify({ ok: false, error: String(e) }, null, 2);
+      }
+    });
+
+    async function dlMode(m) {
+      const u = urlEl.value.trim();
+      if (!u) return;
+      outEl.textContent = `Descargando (${m})...`;
+      try {
+        const r = await fetch(`/api/v2/download?url=${encodeURIComponent(u)}&mode=${encodeURIComponent(m)}`);
+        const ct = r.headers.get("content-type") || "";
+        if (r.ok && !ct.includes("application/json")) {
+          const blob = await r.blob();
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = m === "audio" ? "audio_v2.mp3" : "video_v2.mp4";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+          outEl.textContent = JSON.stringify({ ok: true, mode: m }, null, 2);
+          return;
+        }
+        const d = await r.json();
+        outEl.textContent = JSON.stringify(d, null, 2);
+      } catch (e) {
+        outEl.textContent = JSON.stringify({ ok: false, error: String(e) }, null, 2);
+      }
+    }
+
+    document.getElementById("btnMp4").addEventListener("click", () => dlMode("mp4"));
+    document.getElementById("btnAudio").addEventListener("click", () => dlMode("audio"));
+  </script>
+</body>
+</html>

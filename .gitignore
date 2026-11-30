@@ -1,4 +1,4 @@
-__pycache__/
+﻿__pycache__/
 *.pyc
 downloads/
 *.log
@@ -8,3 +8,13 @@ resultado_3_enlaces.txt
 ultimo_error.txt
 estado_proyecto.txt*.bak_*
 *.bak_*
+ffmpeg_bin/
+_cloudflared/
+venv/
+*.mp4
+*.mp3
+*.bak
+respaldo_seguro_*
+downloads_v2/
+_*.txt
+diagnostico_completo.txt

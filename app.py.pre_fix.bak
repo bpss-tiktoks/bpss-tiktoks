@@ -1,0 +1,700 @@
+﻿import re
+import shutil
+import threading
+import time
+import uuid
+from urllib.parse import urlparse, urlunparse
+import base64
+import os
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlparse
+from flask import Flask, after_this_request, jsonify, render_template_string, request, send_file
+import yt_dlp
+
+app = Flask(__name__)
+
+BASE_DIR = Path(__file__).resolve().parent
+DOWNLOAD_DIR = BASE_DIR / "downloads"
+DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+VIDEO_EXTS = (".mp4", ".mov", ".webm", ".mkv")
+SUPPORTED_HOSTS = (
+    "tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+    "instagram.com", "www.instagram.com",
+    "twitter.com", "x.com", "www.x.com", "mobile.twitter.com",
+    "facebook.com", "www.facebook.com", "m.facebook.com", "fb.watch",
+)
+
+PAGE_HTML = """<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bpss HD · MP4 y Audio</title>
+  
+  
+  <style>
+:root {
+  --bg-0: #050509;
+  --bg-1: #0c0918;
+  --glass: rgba(15, 13, 28, 0.88);
+  --glass-2: rgba(26, 21, 46, 0.86);
+  --line: rgba(168, 85, 247, 0.36);
+  --ink: #f8f7ff;
+  --sub: #b3aad6;
+  --neon: #7c3aed;
+  --neon-2: #a855f7;
+  --ok: #34d399;
+  --err: #fb7185;
+}
+html[data-theme="light"] {
+  --bg-0: #f4f1fc;
+  --bg-1: #e6dff9;
+  --glass: rgba(255, 255, 255, 0.92);
+  --glass-2: rgba(242, 237, 252, 0.96);
+  --line: rgba(124, 58, 237, 0.28);
+  --ink: #130f26;
+  --sub: #574e78;
+  --neon: #6d28d9;
+  --neon-2: #9333ea;
+  --ok: #059669;
+  --err: #e11d48;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(920px 520px at 12% -8%, rgba(124, 58, 237, 0.34), transparent 60%),
+    radial-gradient(780px 500px at 90% 108%, rgba(168, 85, 247, 0.24), transparent 60%),
+    linear-gradient(155deg, var(--bg-0), var(--bg-1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+.shell {
+  width: 100%;
+  max-width: 580px;
+  background: var(--glass);
+  backdrop-filter: blur(22px);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 28px 24px;
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.52);
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--neon-2);
+  box-shadow: 0 0 16px var(--neon-2);
+}
+.title { font-size: 1.18rem; font-weight: 700; letter-spacing: 0.01em; }
+.tag {
+  font-size: 0.74rem;
+  color: var(--sub);
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.theme-btn {
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  color: var(--ink);
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+input[type="url"] {
+  width: 100%;
+  height: 52px;
+  padding: 0 16px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  color: var(--ink);
+  font-size: 0.96rem;
+  outline: none;
+}
+input[type="url"]:focus {
+  border-color: var(--neon-2);
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.22);
+}
+.two-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.btn {
+  height: 48px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--glass-2);
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn.mp4 {
+  border: 0;
+  background: linear-gradient(135deg, var(--neon), var(--neon-2));
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(124, 58, 237, 0.35);
+}
+.status { margin-top: 16px; min-height: 22px; font-size: 0.88rem; color: var(--sub); }
+.status.ok { color: var(--ok); }
+.status.err { color: var(--err); }
+  </style>
+<link rel="icon" type="image/png" href="/logo.png?v=1795913915"><link rel="shortcut icon" type="image/png" href="/logo.png?v=1795913915"></head>
+<body>
+  <main class="shell">
+    <div class="top">
+      <div class="brand">
+        <img src="/logo.png?v=1795913915" alt="Logo" style="width:22px;height:22px;border-radius:6px;object-fit:cover;flex:0 0 auto;">
+        <span class="title">Bpss HD</span>
+        <span class="tag">TikTok · IG · X · FB</span>
+      </div>
+      <button type="button" id="themeSwitch" class="theme-btn">Tema</button>
+    </div>
+    <input id="urlInput" type="url" placeholder="Pega enlace de TikTok, Instagram, X/Twitter o Facebook..." autocomplete="off">
+    <div class="two-btns">
+      <button type="button" id="btnMp4" class="btn mp4">Descargar MP4</button>
+      <button type="button" id="btnAudio" class="btn">Descargar Audio</button>
+    </div>
+    <div id="statusBox" class="status">Listo.</div>
+  </main>
+  <script>
+    const root = document.documentElement;
+    const themeSwitch = document.getElementById("themeSwitch");
+    const urlInput = document.getElementById("urlInput");
+    const statusBox = document.getElementById("statusBox");
+    const btnMp4 = document.getElementById("btnMp4");
+    const btnAudio = document.getElementById("btnAudio");
+    let theme = localStorage.getItem("bpss_theme") || "dark";
+    function setTheme(t) {
+      theme = t === "light" ? "light" : "dark";
+      root.setAttribute("data-theme", theme);
+      try { localStorage.setItem("bpss_theme", theme); } catch (_) {}
+      themeSwitch.textContent = theme === "dark" ? "Modo Claro" : "Modo Oscuro";
+    }
+    setTheme(theme);
+    themeSwitch.addEventListener("click", () => setTheme(theme === "dark" ? "light" : "dark"));
+    function setState(busy, msg, kind = "") {
+      btnMp4.disabled = busy;
+      btnAudio.disabled = busy;
+      statusBox.className = "status" + (kind ? " " + kind : "");
+      statusBox.textContent = msg;
+    }
+    async function triggerDownload(action) {
+      const url = urlInput.value.trim();
+      if (!url) { urlInput.focus(); setState(false, "Pega un enlace válido.", "err"); return; }
+      setState(true, action === "audio" ? "Extrayendo audio..." : "Preparando MP4...");
+      try {
+        const res = await fetch("/api/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, action })
+        });
+        const ct = res.headers.get("content-type") || "";
+        if (res.ok && !ct.includes("application/json")) {
+          const blob = await res.blob();
+          const disp = res.headers.get("content-disposition") || "";
+          const m = disp.match(/filename="?([^"]+)"?/i);
+          const name = m ? m[1] : (action === "audio" ? "bpss_audio.mp3" : "bpss_media.mp4");
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+          setState(false, "Descargado: " + name, "ok");
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        setState(false, data.error || "No se pudo descargar.", "err");
+      } catch (_) {
+        setState(false, "Error de conexión con el servidor.", "err");
+      }
+    }
+    btnMp4.addEventListener("click", () => triggerDownload("mp4"));
+    btnAudio.addEventListener("click", () => triggerDownload("audio"));
+  </script>
+</body>
+</html>"""
+
+def _find_ffmpeg():
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    for c in [
+        r"C:\tiktok-dl\ffmpeg_bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages"),
+    ]:
+        if os.path.isfile(c):
+            return c
+        if os.path.isdir(c):
+            for r, _, files in os.walk(c):
+                if "ffmpeg.exe" in files:
+                    return os.path.join(r, "ffmpeg.exe")
+    return "ffmpeg"
+
+def is_supported_social_url(u: str) -> bool:
+    try:
+        p = urlparse((u or "").strip())
+        h = (p.hostname or "").lower()
+        return p.scheme in ("http", "https") and any(h == x or h.endswith("." + x) for x in SUPPORTED_HOSTS)
+    except Exception:
+        return False
+
+def resolve_cookiefile():
+    cookies_b64 = os.environ.get("TIKTOK_COOKIES_B64", "").strip()
+    if cookies_b64:
+        try:
+            raw = base64.b64decode(cookies_b64)
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".txt", prefix="bpss_cookies_")
+            tmp.write(raw)
+            tmp.close()
+            return tmp.name
+        except Exception:
+            return None
+    cookies_file = os.environ.get("TIKTOK_COOKIES_FILE", "").strip()
+    if cookies_file and os.path.exists(cookies_file):
+        return cookies_file
+    local_default = str(BASE_DIR / "cookies.txt")
+    return local_default if os.path.exists(local_default) else None
+
+def _is_image_url(u):
+    return bool(u and isinstance(u, str) and u.split("?", 1)[0].lower().endswith(IMAGE_EXTS))
+
+def extract_photo_media(info):
+    photos = []
+    if not isinstance(info, dict):
+        return photos
+    def _add(u):
+        if u and isinstance(u, str) and u.startswith(("http://", "https://")) and u not in photos:
+            photos.append(u)
+    for entry in (info.get("entries") or []):
+        if not isinstance(entry, dict):
+            continue
+        for n in (entry.get("entries") or []):
+            if isinstance(n, dict):
+                nu = n.get("url") or n.get("thumbnail")
+                if nu and (_is_image_url(nu) or (n.get("ext") or "").lower() in ("jpg", "jpeg", "png", "webp")):
+                    _add(nu)
+        eu = entry.get("url") or entry.get("thumbnail")
+        if eu and (_is_image_url(eu) or (entry.get("ext") or "").lower() in ("jpg", "jpeg", "png", "webp") or (entry.get("vcodec") or "").lower() == "none"):
+            _add(eu)
+    for fmt in (info.get("formats") or []):
+        if isinstance(fmt, dict):
+            ext = (fmt.get("ext") or "").lower()
+            fu = fmt.get("url")
+            if fu and (ext in ("jpg", "jpeg", "png", "webp") or _is_image_url(fu)):
+                _add(fu)
+    if not photos and info.get("thumbnail"):
+        _add(info.get("thumbnail"))
+    return photos
+
+def _download_remote_file(file_url, dest_path, timeout=30):
+    req = urllib.request.Request(file_url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(dest_path, "wb") as out_f:
+        shutil.copyfileobj(resp, out_f)
+    return os.path.exists(dest_path) and os.path.getsize(dest_path) > 0
+
+def _image_to_hd_clip(img_path, clip_path, seconds=2, width=720, height=1280):
+    cmd = [
+        _find_ffmpeg(), "-y", "-loop", "1", "-t", str(seconds), "-i", img_path,
+        "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p",
+        "-r", "30", "-an", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p", clip_path,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def _video_to_hd_mp4(src_video_path, out_mp4_path, width=720, height=1280):
+    cmd = [
+        _find_ffmpeg(), "-y", "-i", src_video_path,
+        "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p",
+        "-r", "30", "-an", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_mp4_path,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def render_any_to_mp4(info, tmp_dir, out_mp4_path, seconds_per_photo=2):
+    downloaded_videos = [
+        os.path.join(tmp_dir, f) for f in sorted(os.listdir(tmp_dir))
+        if os.path.splitext(f)[1].lower() in VIDEO_EXTS and os.path.abspath(os.path.join(tmp_dir, f)) != os.path.abspath(out_mp4_path)
+    ]
+    photos = extract_photo_media(info)
+    if len(photos) > 1:
+        clips = []
+        for idx, p_url in enumerate(photos, start=1):
+            raw_img = os.path.join(tmp_dir, f"slide_{idx}.img")
+            clip_mp4 = os.path.join(tmp_dir, f"slide_{idx}.mp4")
+            try:
+                if _download_remote_file(p_url, raw_img):
+                    _image_to_hd_clip(raw_img, clip_mp4, seconds=seconds_per_photo)
+                    if os.path.exists(clip_mp4) and os.path.getsize(clip_mp4) > 0:
+                        clips.append(clip_mp4)
+            except Exception:
+                continue
+        if clips:
+            if len(clips) == 1:
+                shutil.copyfile(clips[0], out_mp4_path)
+                return os.path.exists(out_mp4_path), "carousel_single"
+            list_path = os.path.join(tmp_dir, "carousel_list.txt")
+            with open(list_path, "w", encoding="utf-8") as lf:
+                for c_path in clips:
+                    lf.write("file " + repr(c_path.replace("\\", "/")) + "\n")
+            subprocess.run([
+                _find_ffmpeg(), "-y", "-f", "concat", "-safe", "0", "-i", list_path,
+                "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_mp4_path,
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return os.path.exists(out_mp4_path), "carousel_mp4"
+    if downloaded_videos:
+        norm_clip = os.path.join(tmp_dir, "norm_video.mp4")
+        _video_to_hd_mp4(downloaded_videos[0], norm_clip)
+        if os.path.exists(norm_clip) and os.path.getsize(norm_clip) > 0:
+            shutil.copyfile(norm_clip, out_mp4_path)
+            return os.path.exists(out_mp4_path), "video_or_animated_mp4"
+    if len(photos) == 1:
+        raw_img = os.path.join(tmp_dir, "single_photo.img")
+        clip_mp4 = os.path.join(tmp_dir, "single_photo.mp4")
+        if _download_remote_file(photos[0], raw_img):
+            _image_to_hd_clip(raw_img, clip_mp4, seconds=seconds_per_photo)
+            if os.path.exists(clip_mp4) and os.path.getsize(clip_mp4) > 0:
+                shutil.copyfile(clip_mp4, out_mp4_path)
+                return os.path.exists(out_mp4_path), "static_photo_mp4"
+    return False, "no_media_found"
+
+@app.route("/", defaults={"subpath": ""})
+@app.route("/<path:subpath>")
+def index(subpath=""):
+    return render_template_string(PAGE_HTML)
+
+@app.route("/logo.png")
+@app.route("/favicon.ico")
+def serve_bpss_logo():
+    p = BASE_DIR / "logo.png"
+    if p.exists():
+        return send_file(str(p), mimetype="image/png")
+    return ("", 404)
+
+@app.post("/api/download")
+def api_download():
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    action = (data.get("action") or data.get("mode") or "mp4").strip().lower()
+    if action in ("media_mp4", "photo", "info"):
+        action = "mp4"
+    if not url:
+        return jsonify({"ok": False, "error": "Falta el enlace."}), 400
+    if action not in ("mp4", "audio", "mp3"):
+        return jsonify({"ok": False, "error": "Acción no válida."}), 400
+    if not is_supported_social_url(url):
+        return jsonify({"ok": False, "error": "Solo se admiten enlaces de TikTok, Instagram, Twitter/X o Facebook."}), 400
+
+    cookie_path = resolve_cookiefile()
+    tmp_dir = tempfile.mkdtemp(prefix="bpss_dl_")
+    is_audio = action in ("audio", "mp3")
+    ydl_opts = {
+        "outtmpl": os.path.join(tmp_dir, "%(id)s.%(ext)s"),
+        "quiet": True,
+        "no_warnings": True,
+        "ffmpeg_location": _find_ffmpeg(),
+    }
+    if cookie_path:
+        ydl_opts["cookiefile"] = cookie_path
+    if is_audio:
+        ydl_opts["format"] = "bestaudio/best"
+        ydl_opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
+    else:
+        ydl_opts["format"] = "mp4/best"
+
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            info_dict = info if isinstance(info, dict) else {}
+            media_id = info_dict.get("id") or "bpss"
+
+            if is_audio:
+                files = [os.path.join(tmp_dir, f) for f in os.listdir(tmp_dir)]
+                audio_file = ([f for f in files if f.lower().endswith(".mp3")] or files)[0] if files else None
+                if not audio_file or not os.path.exists(audio_file):
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                    return jsonify({"ok": False, "error": "No se pudo extraer el audio."}), 502
+                @after_this_request
+                def cleanup_audio(response):
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                    return response
+                return send_file(audio_file, as_attachment=True, download_name=f"bpss_audio_{media_id}{os.path.splitext(audio_file)[1]}")
+
+            rendered_mp4 = os.path.join(tmp_dir, f"bpss_final_{media_id}.mp4")
+            ok_render, kind = render_any_to_mp4(info_dict, tmp_dir, rendered_mp4)
+            if not ok_render or not os.path.exists(rendered_mp4):
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                return jsonify({"ok": False, "error": "No se pudo generar el MP4.", "detail": kind}), 502
+            @after_this_request
+            def cleanup_mp4(response):
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                return response
+            return send_file(rendered_mp4, as_attachment=True, download_name=f"bpss_{kind}_{media_id}.mp4")
+    except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return jsonify({"ok": False, "error": str(exc)}), 502
+    finally:
+        if cookie_path and cookie_path.startswith(tempfile.gettempdir()) and os.path.exists(cookie_path):
+            try:
+                os.remove(cookie_path)
+            except OSError:
+                pass
+
+def _inyectar_logo_html(html_str):
+    if not isinstance(html_str, str) or "/logo.png" in html_str:
+        return html_str
+    icon_tags = '<link rel="icon" type="image/png" href="/logo.png?v=1795914168"><link rel="shortcut icon" type="image/png" href="/logo.png?v=1795914168">'
+    if "</head>" in html_str:
+        html_str = html_str.replace("</head>", icon_tags + "</head>", 1)
+    elif "<head>" in html_str:
+        html_str = html_str.replace("<head>", "<head>" + icon_tags, 1)
+    if '<img ' not in html_str and '<span class="dot"></span>' in html_str:
+        html_str = html_str.replace('<span class="dot"></span>', '<img src="/logo.png?v=1795914168" alt="Logo" style="width:22px;height:22px;border-radius:6px;object-fit:cover;flex:0 0 auto;">', 1)
+    return html_str
+
+@app.after_request
+def _bpss_after_request(resp):
+    try:
+        body = resp.get_data(as_text=True)
+        if body and ("<html" in body.lower() or "<!doctype html" in body.lower()):
+            updated = _inyectar_logo_html(body)
+            if updated != body:
+                resp.set_data(updated)
+                resp.headers.pop("Content-Length", None)
+    except Exception:
+        pass
+    return resp
+
+_BPSS_JOBS = {}
+_BPSS_ACTIVE_IP = {}
+_BPSS_LOCK = threading.Lock()
+
+def _bpss_limpiar_url(raw_url):
+    u = (raw_url or "").strip()
+    if not u:
+        return ""
+    if not u.startswith(("http://", "https://")):
+        u = "https://" + u
+    try:
+        p = urlparse(u)
+        if p.scheme not in ("http", "https") or not p.netloc:
+            return ""
+        clean_path = re.sub(r"/+", "/", p.path or "/")
+        return urlunparse((p.scheme.lower(), p.netloc.lower(), clean_path, "", "", ""))
+    except Exception:
+        return ""
+
+def _bpss_detectar_plataforma(url):
+    host = (urlparse(url).netloc or "").lower()
+    if "tiktok.com" in host:
+        return "TikTok"
+    if "instagram.com" in host:
+        return "Instagram"
+    if "twitter.com" in host or "x.com" in host:
+        return "Twitter / X"
+    if "facebook.com" in host or "fb.watch" in host:
+        return "Facebook"
+    return "Enlace web"
+
+def _bpss_traducir_error(msg):
+    m = (msg or "").lower()
+    if "private" in m or "login" in m or "cookie" in m:
+        return "El contenido es privado o requiere iniciar sesion."
+    if "not available" in m or "unavailable" in m or "removed" in m or "404" in m:
+        return "El video no esta disponible o fue eliminado."
+    if "geo" in m or "country" in m or "region" in m:
+        return "El contenido esta restringido por region."
+    if "unsupported url" in m:
+        return "Enlace no soportado por el extractor."
+    return "No se pudo procesar el enlace. Verifica que sea publico y este activo."
+
+@app.route("/health")
+def bpss_health():
+    resp = jsonify({
+        "status": "ok",
+        "yt_dlp": shutil.which("yt-dlp") is not None,
+        "ffmpeg": shutil.which("ffmpeg") is not None
+    })
+    resp.headers["X-Bpss-Skip-Inject"] = "1"
+    return resp, 200
+
+@app.post("/api/info")
+def bpss_api_info():
+    data = request.get_json(silent=True) or {}
+    limpia = _bpss_limpiar_url(data.get("url", ""))
+    if not limpia:
+        return jsonify({"ok": False, "error": "Ingresa una URL valida con http o https."}), 400
+    plat = _bpss_detectar_plataforma(limpia)
+    return jsonify({"ok": True, "url_limpia": limpia, "plataforma": plat}), 200
+
+@app.get("/api/status/<job_id>")
+def bpss_api_status(job_id):
+    with _BPSS_LOCK:
+        job = _BPSS_JOBS.get(job_id)
+    if not job:
+        return jsonify({"ok": False, "error": "Estado no encontrado."}), 404
+    return jsonify({"ok": True, **job}), 200
+
+@app.before_request
+def _bpss_before_req():
+    if request.endpoint and "download" in request.endpoint and request.method == "POST":
+        ip = request.remote_addr or "local"
+        with _BPSS_LOCK:
+            actual = _BPSS_ACTIVE_IP.get(ip, 0)
+            if actual >= 1:
+                return jsonify({"ok": False, "error": "Ya tienes una descarga en proceso. Espera a que termine."}), 429
+            _BPSS_ACTIVE_IP[ip] = actual + 1
+            job_id = uuid.uuid4().hex[:10]
+            _BPSS_JOBS[job_id] = {"stage": "Consultando enlace...", "updated": time.time()}
+            g.bpss_job_id = job_id
+            g.bpss_ip = ip
+
+@app.after_request
+def _bpss_after_req(resp):
+    try:
+        ip = getattr(g, "bpss_ip", None)
+        job_id = getattr(g, "bpss_job_id", None)
+        if ip:
+            with _BPSS_LOCK:
+                if ip in _BPSS_ACTIVE_IP:
+                    _BPSS_ACTIVE_IP[ip] = max(0, _BPSS_ACTIVE_IP[ip] - 1)
+                if job_id and job_id in _BPSS_JOBS:
+                    _BPSS_JOBS[job_id]["stage"] = "Listo" if resp.status_code == 200 else "Error"
+    except Exception:
+        pass
+
+    if resp.headers.get("X-Bpss-Skip-Inject") == "1" or request.path == "/health":
+        return resp
+
+    try:
+        ct = (resp.content_type or "").lower()
+        if "text/html" in ct:
+            body = resp.get_data(as_text=True)
+            if body and "bpss-extra-bar" not in body:
+                extra_html = """
+<div id="bpss-extra-bar" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:0.8rem;color:var(--sub);">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <button type="button" id="bpssPaste" class="theme-btn" style="padding:5px 11px;">Pegar</button>
+    <button type="button" id="bpssClear" class="theme-btn" style="padding:5px 11px;">Limpiar</button>
+    <span id="bpssPlat" class="tag">Enlace web</span>
+  </div>
+  <span id="bpssHint">Atajo: / para enfocar</span>
+</div>
+<script>
+(function(){
+  const inp = document.getElementById("urlInput");
+  const pasteBtn = document.getElementById("bpssPaste");
+  const clearBtn = document.getElementById("bpssClear");
+  const plat = document.getElementById("bpssPlat");
+  const hint = document.getElementById("bpssHint");
+  function det(v){
+    const s = (v || "").toLowerCase();
+    if (s.includes("tiktok.com")) return "TikTok";
+    if (s.includes("instagram.com")) return "Instagram";
+    if (s.includes("twitter.com") || s.includes("x.com")) return "Twitter / X";
+    if (s.includes("facebook.com") || s.includes("fb.watch")) return "Facebook";
+    return "Enlace web";
+  }
+  function limp(v){
+    try {
+      let s = (v || "").trim();
+      if (!s) return "";
+      if (!/^https?:\\/\\//i.test(s)) s = "https://" + s;
+      const u = new URL(s);
+      return u.origin + u.pathname;
+    } catch(_){ return (v || "").trim(); }
+  }
+  if (inp) {
+    inp.addEventListener("input", () => { if (plat) plat.textContent = det(inp.value); });
+    inp.addEventListener("change", async () => {
+      inp.value = limp(inp.value);
+      if (plat) plat.textContent = det(inp.value);
+      if (!inp.value) return;
+      if (hint) hint.textContent = "Consultando enlace...";
+      try {
+        const r = await fetch("/api/info", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({url: inp.value})
+        });
+        const j = await r.json();
+        if (j.ok && plat) plat.textContent = j.plataforma;
+        if (hint) hint.textContent = j.ok ? "Enlace limpio listo" : (j.error || "Revisa el enlace");
+      } catch(_){ if (hint) hint.textContent = "Atajo: / para enfocar"; }
+    });
+  }
+  if (pasteBtn && inp && navigator.clipboard) {
+    pasteBtn.addEventListener("click", async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          inp.value = limp(txt.trim());
+          inp.dispatchEvent(new Event("change"));
+          inp.focus();
+        }
+      } catch(_){ if (hint) hint.textContent = "Usa Ctrl+V para pegar"; }
+    });
+  }
+  if (clearBtn && inp) {
+    clearBtn.addEventListener("click", () => {
+      inp.value = "";
+      if (plat) plat.textContent = "Enlace web";
+      if (hint) hint.textContent = "Listo para nueva descarga";
+      inp.focus();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && inp && document.activeElement !== inp) {
+      e.preventDefault();
+      inp.focus();
+    }
+  });
+})();
+</script>
+"""
+                if "</body>" in body:
+                    body = body.replace("</body>", extra_html + "</body>", 1)
+                else:
+                    body = body + extra_html
+                resp.set_data(body)
+                resp.headers.pop("Content-Length", None)
+    except Exception:
+        pass
+    return resp
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False, threaded=True)
+
+
+
+
+
+
+
+
+
+
+
